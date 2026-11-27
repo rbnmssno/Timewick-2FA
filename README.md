@@ -1,37 +1,58 @@
-# Timewick 2FA
+<p align="center">
+  <img src="images/timewick.png" width="112" height="112" alt="Timewick’s mint flame with a keyhole">
+</p>
 
-[![Timewick 2FA with its mint flame icon and native macOS window showing three sample accounts](images/social-preview.jpg)](images/overview.webp)
+<h1 align="center">Timewick 2FA</h1>
 
-An offline two-factor authenticator for macOS. Import accounts from a Google Authenticator transfer QR or a setup QR, then click a code to copy it. Your accounts stay in your Mac’s Keychain.
+<p align="center">Your sign-in codes on your Mac. Import a QR, click the digits, and paste.</p>
 
-[**Download Timewick 2FA for Apple silicon**](https://github.com/rbnmssno/Timewick-2FA/releases/latest/download/Timewick-2FA-macOS-arm64.zip) · macOS 26 or later
+<p align="center">
+  <a href="https://github.com/rbnmssno/Timewick-2FA/releases/latest"><img src="https://img.shields.io/github/v/release/rbnmssno/Timewick-2FA?label=release&color=419d87" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/macOS-26%2B-22252a?logo=apple&logoColor=white" alt="macOS 26 or later">
+  <img src="https://img.shields.io/badge/Apple_silicon-arm64-36484d" alt="Apple silicon download">
+</p>
+
+<p align="center">
+  <a href="https://github.com/rbnmssno/Timewick-2FA/releases/latest/download/Timewick-2FA-macOS-arm64.zip"><b>Download for Mac ↓</b></a>
+  &nbsp;·&nbsp; <a href="#по-русски">По-русски</a>
+</p>
+
+<p align="center"><img src="images/overview.webp" width="720" alt="Three sample accounts in Timewick’s dark glass window, with six-digit codes and time indicators"></p>
+
+Timewick brings your authenticator to the computer you sign in on. Bring over several accounts from Google Authenticator in one transfer, or scan a single service’s setup QR. Once they’re saved, Timewick generates codes offline and keeps the keys in your Mac’s local Keychain.
 
 ## Install
 
-Unzip the download, move **Timewick 2FA.app** to **Applications**, and open it. This release is ad hoc signed and has not been notarized by Apple. You can also build the app from source.
+1. Download the ZIP for an Apple silicon Mac running macOS 26 or later.
+2. Unzip it, move **Timewick 2FA.app** to **Applications**, and open it.
+3. The release is ad hoc signed and has not been notarized by Apple. If macOS says it cannot verify the developer, see [Apple’s first-launch instructions](https://support.apple.com/en-us/102445).
 
-## Add accounts
+## Bring your accounts over
 
-Click **+** or press **⌘N**. To transfer accounts from Google Authenticator, choose **Transfer accounts → Export accounts** on your phone, then **Scan from a phone** in Timewick 2FA. Show each QR to the camera. Timewick 2FA assembles the parts in any order and lets you review the accounts before saving them. [Google’s transfer instructions](https://support.google.com/accounts/answer/1066447?hl=en)
-
-Drop a screenshot onto the app window or Dock icon, use **Choose Image…**, or paste an image with **⌘V**. These paths accept both standard enrollment codes and Google Authenticator exports. A second copy of the same credential is marked **Already added**.
-
-| Review a transfer | Settings |
+| From Google Authenticator | From a service or screenshot |
 | --- | --- |
-| ![Two new accounts selected and an existing account skipped](images/transfer.webp) | ![Light and Dark themes and code visibility options in Settings](images/settings.webp) |
+| On your phone, choose **Transfer accounts → Export accounts** and select the accounts. In Timewick, press **⌘N → Scan from a phone** and show the Mac each QR. For a multi-part export, the window shows how many parts it has read. | Drag the QR image onto the window or Dock icon, choose **Choose Image…**, or paste the image with **⌘V**. These options also accept screenshots of Google Authenticator exports. |
 
-## Daily use
+Review the list, uncheck anything you want to skip, and click **Import**. Timewick marks accounts you already have. Keep your original authenticator or recovery codes until you have tested a sign-in. [Google’s transfer guide](https://support.google.com/accounts/answer/1066447?hl=en)
 
-- The six marks under a time-based code show how long it has left.
-- Click a time-based code to copy the displayed digits, including leading zeros. The clipboard entry is marked as concealed and cleared at expiry or after 30 seconds, whichever comes first, if you have not copied something else.
-- Drag a site by its name and drop it between accounts. Timewick 2FA remembers the order when you reopen it.
-- For a counter-based account, use **Next code** when you need to advance the counter. Copying the code keeps its current value.
-- Open **Settings** with **⌘,** to choose **Light** or **Dark** and whether to show codes all the time or reveal them on hover or focus. Control-click an account to remove it.
-- Accounts and their secrets are stored together in the local macOS Keychain. Timewick 2FA requests camera access when you open the scanner. QR decoding and code generation run on the Mac. Keep your service recovery codes before removing an account from the original authenticator.
+| Review before importing | Light appearance and code visibility |
+| --- | --- |
+| ![Review showing new accounts and one already added](images/transfer.webp) | ![Settings with the Light theme selected and both code visibility options](images/settings.webp) |
 
-## Build and run
+## Everyday use
 
-Build on macOS 26 or later with Xcode 26 or later installed.
+- **Copy a code.** Click its digits. The six marks underneath show the remaining time. At expiry, or after 30 seconds if sooner, Timewick clears its clipboard entry if you haven’t copied something else.
+- **Arrange the list.** Drag a site by its name. The order stays the same when you reopen the app. The context menu also offers **Move Up**, **Move Down** and **Remove Account…**.
+- **Choose what’s visible.** Open **Settings** with **⌘,** to choose **Light** or **Dark** and keep codes visible or reveal them on hover or keyboard focus.
+- **Use a counter-based account.** **Next code** advances its counter. Copying the current code keeps the same counter value.
+
+## Privacy and compatibility
+
+Timewick reads both time-based (TOTP) and counter-based (HOTP) credentials. It uses the algorithm in the credential (SHA-1, SHA-256 or SHA-512). QR decoding and code generation happen on the Mac. Camera permission is requested when you open the scanner. Importing a file or screenshot works without camera access.
+
+## Build from source
+
+On macOS 26 or later with Xcode 26 or later installed:
 
 ```sh
 swift test
@@ -39,6 +60,41 @@ swift test
 open "dist/Timewick 2FA.app"
 ```
 
-The script builds for the current Mac architecture and writes **Timewick 2FA.app** and **Timewick 2FA.zip** to `dist/`. Local builds use an ad hoc signature by default. To use a consistent signing identity across upgrades, set `TIMEWICK_SIGN_IDENTITY` to your code-signing identity before building.
+The script builds for your Mac’s architecture. The app and ZIP are in `dist/`. Set `TIMEWICK_SIGN_IDENTITY` before building to use a consistent local signing identity across builds. The [interactive design preview](design/preview.html) and all screenshots use fictional accounts.
 
-For the original interactive design, open [the design preview](design/preview.html). It uses fictional accounts. The gallery above shows the native app with test credentials.
+---
+
+## По-русски
+
+**Timewick 2FA — офлайн-аутентификатор для Mac.** Перенеси аккаунты из Google Authenticator или добавь один сайт по QR-коду. Когда сайт попросит код входа, нажми на цифры в Timewick и вставь их в форму. Ключи хранятся в локальной Связке ключей macOS.
+
+<p align="center"><img src="images/overview-light.webp" width="720" alt="Светлая тема Timewick с тремя демонстрационными аккаунтами и шкалой под каждым кодом"></p>
+
+### Установка
+
+1. [Скачай ZIP для Apple silicon](https://github.com/rbnmssno/Timewick-2FA/releases/latest/download/Timewick-2FA-macOS-arm64.zip). Нужен Mac с чипом серии M и macOS 26 или новее.
+2. Распакуй архив, перенеси **Timewick 2FA.app** в «Программы» и открой.
+3. У сборки локальная подпись, без нотарификации Apple. Если macOS сообщит, что не может проверить разработчика, воспользуйся [инструкцией Apple для первого запуска](https://support.apple.com/ru-ru/102445).
+
+### Как добавить аккаунты
+
+**Из Google Authenticator.** На телефоне открой меню переноса аккаунтов, выбери экспорт и отметь нужные записи. В Timewick нажми **⌘N → Scan from a phone** и покажи QR-код камере Mac. Если телефон показывает несколько QR-кодов, отсканируй каждый. В окне будет видно, сколько частей уже считано.
+
+**Из файла или скриншота.** Перетащи изображение на окно Timewick или его значок в Dock. Ещё можно нажать **Choose Image…** или вставить картинку через **⌘V**. Подойдёт и QR-код, который сайт показывает при настройке двухфакторной аутентификации.
+
+Перед сохранением проверь список и нажми **Import**. Пометка **Already added** означает, что эта запись уже есть. Сохрани исходный аутентификатор или резервные коды, пока не проверишь вход. [Инструкция Google по переносу](https://support.google.com/accounts/answer/1066447?hl=ru)
+
+### Коды, порядок и внешний вид
+
+- **Нажми на цифры**, чтобы скопировать код. Шесть штрихов под ним показывают, сколько времени осталось. Timewick очистит свой код из буфера, когда он истечёт или пройдут 30 секунд. Если ты успел скопировать другой текст, он останется в буфере.
+- **Потяни за название сайта**, чтобы переместить его. Порядок сохраняется после перезапуска. Те же действия доступны в контекстном меню через **Move Up** и **Move Down**. Там же можно удалить аккаунт.
+- **Открой настройки через ⌘,** и выбери светлую или тёмную тему. Коды можно показывать постоянно или только при наведении и выборе с клавиатуры.
+- **Для записей со счётчиком** кнопка **Next code** создаёт следующий код. Простое копирование сохраняет текущее значение счётчика.
+
+### Как это работает
+
+Timewick обрабатывает QR-коды и вычисляет одноразовые пароли на самом Mac. Поддерживаются TOTP, HOTP и алгоритмы SHA-1, SHA-256 и SHA-512. Доступ к камере нужен только для сканирования с телефона. Файл или скриншот можно добавить без этого разрешения.
+
+### Сборка из исходников
+
+Нужны macOS 26 или новее и Xcode 26 или новее. В корневой папке проекта выполни `swift test`, затем `./scripts/build.sh`. Приложение и ZIP появятся в `dist/`. Можно указать свою постоянную подпись через `TIMEWICK_SIGN_IDENTITY`. В [интерактивном макете](design/preview.html) и на скриншотах используются вымышленные аккаунты.
