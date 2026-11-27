@@ -1,0 +1,730 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timewick 2FA · Design Preview</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    font: 13px/1.35 system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    --art: url("../images/sea-glass.webp");
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: transparent; font: inherit; }
+  .desktop {
+    position: relative; isolation: isolate; display: grid; place-items: center;
+    width: 100%; max-width: 640px; margin: 0 auto; padding: 42px clamp(14px, 5vw, 34px);
+    border-radius: 16px; overflow: hidden;
+    background: #294e87 var(--art) center / cover no-repeat;
+  }
+  .window {
+    --ink: #fafcff; --muted: #eef6fd; --ice: #caf8ff; --track: #e8f6ff40;
+    /* Deep neutral glass: the backdrop is dimmed to 78% and tinted at 56% or more, so white text keeps
+       at least 4.5:1 even over a plain white wallpaper. No light border or inner highlight. */
+    --glass-tint: linear-gradient(123deg, rgb(12 22 32 / 60%), rgb(12 22 32 / 56%) 58%, rgb(12 22 32 / 58%));
+    position: relative; width: min(100%, 382px); min-width: 0; color: var(--ink);
+    background: var(--glass-tint); border: 0; border-radius: 17px;
+    -webkit-backdrop-filter: blur(14px) saturate(1.3) brightness(.78); backdrop-filter: blur(14px) saturate(1.3) brightness(.78);
+    box-shadow: 0 0 0 .5px rgb(0 8 18 / 22%), 0 14px 34px rgb(3 12 24 / 30%), 0 2px 6px rgb(3 12 24 / 16%);
+  }
+  @media (prefers-color-scheme: dark) {
+    .desktop { background-image: var(--art); }
+  }
+  button, input { font: inherit; color: inherit; }
+  button { -webkit-tap-highlight-color: transparent; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #c5f3ff; outline-offset: 2px; }
+  .toolbar {
+    display: grid; grid-template-columns: 66px minmax(0,1fr) 66px; align-items: center;
+    height: 37px; padding: 2px 12px 0; user-select: none; touch-action: none;
+  }
+  .lights { display: flex; align-items: center; gap: 6px; margin-left: 4px; }
+  .lights i { width: 10px; height: 10px; border-radius: 50%; background: #ff665f; box-shadow: inset 0 0 0 .5px #0002; }
+  .lights i:nth-child(2) { background: #ffc04a; }
+  .lights i:nth-child(3) { background: #45d66a; }
+  .toolbar-title { text-align: center; font-size: 13px; font-weight: 600; }
+  .tool {
+    justify-self: end; appearance: none; background: none; border: 0; padding: 0;
+    display: grid; place-items: center; height: 28px; min-width: 28px;
+  }
+  #add { color: #eff8ffdf; }
+  #add:hover { color: #fff; }
+  .plus { position: relative; width: 12px; height: 12px; }
+  .plus::before, .plus::after { content: ""; position: absolute; inset: 0; margin: auto; background: currentColor; border-radius: 1px; }
+  .plus::before { width: 12px; height: 1.5px; }
+  .plus::after { width: 1.5px; height: 12px; }
+  .list { list-style: none; margin: 0; padding: 0 19px 8px; }
+  .row { display: grid; position: relative; grid-template-columns: minmax(0,1fr) auto; gap: 14px; align-items: center; min-height: 61px; }
+  .row + .row::before { content: ""; position: absolute; inset: 0 0 auto; height: 1px; background: rgb(235 248 255 / 18%); pointer-events: none; }
+  .identity { min-width: 0; }
+  .name, .login { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+  .name { font-size: 14px; font-weight: 600; }
+  .meta { display: grid; margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 15px; }
+  .meta > span { grid-area: 1 / 1; }
+  .note { color: var(--ice); }
+  .row.has-feedback .login { visibility: hidden; }
+  .otp {
+    appearance: none; position: relative; display: grid; justify-items: stretch; align-content: center; gap: 5px;
+    border: 0; background: transparent; padding: 5px 0 5px 6px; min-height: 44px; text-align: right;
+  }
+  .number {
+    display: inline-flex; gap: .22em; font-size: 26px; line-height: 1.06;
+    font-weight: 400; font-variant-numeric: tabular-nums;
+  }
+  .otp:active .number { opacity: .78; }
+  .otp:focus-visible { outline: none; }
+  .otp:focus-visible .number { text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+  .meter {
+    --light: #d2f7ff; --halo: #98edff70; display: flex; gap: .22em; padding-inline: 1px;
+    font-size: 26px; line-height: 0; pointer-events: none;
+  }
+  .triplet { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 3px; }
+  .tick { display: block; position: relative; border-radius: 2px; height: 2px; background: var(--track); }
+  .tick::after {
+    content: ""; position: absolute; inset: 0 auto 0 0;
+    width: calc(100% * clamp(0, var(--units) - var(--index), 1));
+    background: var(--light); border-radius: inherit; box-shadow: 0 0 3px var(--halo);
+  }
+  .meter.near-end { --light: #ffdaac; --halo: #ffd5a16b; }
+  .pane { padding: 8px 18px 0; }
+  .drop {
+    display: grid; place-content: center; justify-items: center; gap: 6px; min-height: 92px; padding: 12px;
+    border-radius: 10px; background: rgb(255 255 255 / 7%); text-align: center;
+  }
+  .drop p { margin: 0; }
+  .drop.is-dragging { background: rgb(255 255 255 / 11%); outline: 1.5px dashed #cfe6ff; outline-offset: -1.5px; }
+  .drop-actions { display: flex; align-items: center; gap: 2px; color: var(--muted); }
+  .pane-footer { display: flex; align-items: center; gap: 8px; min-height: 54px; padding: 12px 18px 14px 14px; }
+  .pane-footer:has(#nav-back[hidden]), .pane-footer .pane-action { display: none; }
+  .window:has(#scanner-pane:not([hidden])) #scan-status,
+  .window:has(#confirm-pane:not([hidden])) #import-selected { display: inline-flex; }
+  /* Flat Back: small chevron and text, a quiet capsule on hover, the focus ring on keyboard focus. */
+  .nav-back {
+    appearance: none; display: inline-flex; align-items: center; gap: 5px; margin-right: auto;
+    min-height: 26px; padding: 2px 9px 2px 7px; border: 0; border-radius: 13px; background: transparent;
+    color: var(--ink); line-height: 18px;
+  }
+  .nav-back::before {
+    content: ""; width: 6px; height: 6px; margin-top: 1px;
+    border: solid currentColor; border-width: 0 0 1.5px 1.5px; transform: rotate(45deg);
+  }
+  .nav-back:hover { background: rgb(255 255 255 / 9%); }
+  .nav-back:active { background: rgb(255 255 255 / 14%); }
+  /* Text buttons inside the drop zone and the viewfinder: no box until hover. */
+  .text-action {
+    appearance: none; min-height: 26px; padding: 2px 8px; border: 0; border-radius: 13px; background: transparent;
+    color: var(--ink); font-weight: 600; line-height: 18px; white-space: nowrap;
+  }
+  .text-action:hover { background: rgb(255 255 255 / 10%); }
+  .text-action:active { background: rgb(255 255 255 / 15%); }
+  /* The one filled control: blue with white text at 5.7:1 (hover 5.2:1); grey when nothing is chosen. */
+  .capsule {
+    appearance: none; align-items: center; min-height: 26px; padding: 2px 13px; border: 0; border-radius: 13px;
+    background: #0b63ce; color: #fff; font-weight: 500; line-height: 18px; white-space: nowrap;
+  }
+  .capsule:hover { background: #176bd3; }
+  .capsule:active { background: #0a5bc0; }
+  .capsule:disabled { background: rgb(255 255 255 / 12%); color: rgb(255 255 255 / 45%); }
+  .nav-back:focus-visible, .text-action:focus-visible, .capsule:focus-visible { outline-offset: 1px; }
+  .standard {
+    appearance: none; min-height: 24px; padding: 2px 9px; border: 1px solid #ffffff2b;
+    border-radius: 6px; background: #d7e8f318; line-height: 18px; white-space: nowrap;
+  }
+  .standard:hover { background: #ffffff25; }
+  .default { color: #152c40; background: #d3edfa; border-color: transparent; }
+  .default:hover { background: #e3f8ff; }
+  .field { display: grid; grid-template-columns: 65px minmax(0,1fr); gap: 8px; align-items: center; margin: 3px 0 9px; font-size: 12px; }
+  .field input { width: 100%; min-width: 0; padding: 5px 7px; border: 1px solid #ffffff40; border-radius: 5px; background: #0c20344f; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  @media (max-width: 365px) { .desktop { padding: 26px 13px; } .list { padding-inline: 14px; } .row { gap: 8px; } .number, .meter { font-size: 23px; } }
+  @media (max-width: 350px) { .pane-footer { padding-inline: 12px 14px; } }
+  @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+    .window { background: #263441; -webkit-backdrop-filter: none; backdrop-filter: none; --muted: #f1f5f9; --track: #63707b; }
+    .tick::after { box-shadow: none; }
+  }
+  .desktop {
+    --scene-light: linear-gradient(#d0fff12b,#b4f3ef12), var(--art);
+    --scene-dark: linear-gradient(#08132f2e,#07122f29), var(--art);
+    background-image: var(--scene-light); background-position: center; background-size: cover;
+  }
+  @media (prefers-color-scheme: dark) { .desktop { background-image: var(--scene-dark); } }
+  .tool-group { justify-self: end; display: flex; align-items: center; gap: 1px; }
+  .sliders { width: 12px; height: 10px; display: grid; align-content: space-between; }
+  .sliders i { display:block; height:1.5px; position:relative; background: currentColor; border-radius:2px; }
+  .sliders i::after { content:""; position:absolute; top:-1.5px; left:2px; width:4px; height:4px; border-radius:50%; background:currentColor; }
+  .sliders i:last-child::after { left:7px; }
+  #settings-trigger { opacity:.77; }
+  #settings-trigger:hover { opacity:1; }
+  .scan-choice { display:grid; grid-template-columns:24px minmax(0,1fr) 10px; align-items:center; gap:10px; width:100%; text-align:left; margin:1px 0 16px; padding:8px 0; border:0; background:none; }
+  .scan-choice strong, .scan-choice small, .review-row span { display:block; }
+  .scan-choice strong { font-size:14px; font-weight:600; }
+  .scan-choice small { color:var(--muted); font-size:12px; margin-top:2px; }
+  .qr-sign {
+    --unit: 8px;
+    display: grid; grid-template: repeat(2, var(--unit)) / repeat(2, var(--unit));
+    gap: 2px; place-self: center; color: currentColor; line-height: 0;
+  }
+  .qr-sign i { position: relative; }
+  .qr-sign i:nth-child(-n+3) {
+    display: grid; place-items: center; border: 1.5px solid currentColor; border-radius: 1.5px;
+  }
+  .qr-sign i:nth-child(-n+3)::after {
+    content: ""; width: 38%; height: 38%; min-width: 1.5px; min-height: 1.5px;
+    background: currentColor;
+  }
+  .qr-sign i:last-child {
+    background:
+      linear-gradient(currentColor 0 0) top left / 38% 65%,
+      linear-gradient(currentColor 0 0) top right / 32% 33%,
+      linear-gradient(currentColor 0 0) bottom right / 65% 36%;
+    background-repeat: no-repeat;
+  }
+  .chevron { font-size:20px; color:var(--muted); }
+  .scan-choice:hover .chevron { color:#fff; transform:translateX(1px); }
+  .drop { min-height:68px; }
+  .help, .review-intro { margin:8px 0 3px; font-size:12px; color:var(--muted); }
+  .scan-view { display:grid; justify-items:center; gap:4px; padding:12px 12px 8px; background:rgb(255 255 255 / 7%); border-radius:10px; }
+  .scope { display:grid; place-items:center; position:relative; width:86px; height:72px; }
+  .scope>i { position:absolute; width:12px; height:12px; border:solid #b5f6ed; }
+  .scope>i:nth-child(1) { top:0;left:0;border-width:1.5px 0 0 1.5px;border-radius:5px 0 0; }
+  .scope>i:nth-child(2) { top:0;right:0;border-width:1.5px 1.5px 0 0;border-radius:0 5px 0 0; }
+  .scope>i:nth-child(3) { bottom:0;left:0;border-width:0 0 1.5px 1.5px;border-radius:0 0 0 5px; }
+  .scope>i:nth-child(4) { bottom:0;right:0;border-width:0 1.5px 1.5px 0;border-radius:0 0 5px; }
+  .phone { display:grid; place-items:center; width:31px; height:51px; border:1.5px solid #e7f9f8; border-radius:6px; transform:rotate(-7deg); }
+  .phone .qr-sign { --unit: 6px; }
+  #scan-status { font-size:12px; color:var(--muted); }
+  .review-intro { margin:1px 0 7px; }
+  .review-row { display:flex; align-items:center; gap:10px; padding:7px 1px; min-height:44px; }
+  .review-row + .review-row { border-top:1px solid #e4f8f52e; }
+  .review-row input { accent-color:#bde8e3; }
+  .review-name { font-size:13px; font-weight:600; }
+  .review-login { font-size:12px; color:var(--muted); margin-top:2px; }
+  .review-row:has(input:disabled) { opacity:.77; }
+  .standard:disabled { opacity:.5; }
+  .prefs { padding-top: 8px; }
+  .visibility-group { min-width: 0; padding: 0; margin: 0; border: 0; }
+  .visibility-group legend { padding: 0 0 3px; color: var(--muted); font-size: 12px; }
+  .visibility-choice {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    min-height: 36px; padding: 4px 1px;
+  }
+  .visibility-choice + .visibility-choice { border-top: 1px solid #e4f8f52e; }
+  .visibility-choice input {
+    appearance: none; position: relative; width: 16px; height: 16px; margin: 0 2px 0 0;
+    background: transparent; border: 0; color: var(--ink); border-radius: 3px;
+  }
+  .visibility-choice input:checked::after {
+    content: ""; position: absolute; top: 0; left: 5px; width: 4px; height: 9px;
+    border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: rotate(42deg);
+  }
+  @media (forced-colors: active) { .visibility-choice input { appearance: auto; } }
+  #accounts[data-masked="true"] .otp:not(:hover):not(:focus) .number > span { color:transparent; position:relative; text-shadow:none; }
+  #accounts[data-masked="true"] .otp:not(:hover):not(:focus) .number > span::after { content:"•••"; position:absolute; inset:0; color:var(--ink); }
+  .result:not(:empty) { padding:0 18px 10px; font-size:11.5px; color:var(--ice); }
+  .window:has(#accounts[hidden]) .result { display: none; }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .desktop .window { background:#263441; } }
+
+  .review-status { margin-left: auto; font-size: 10.5px; color: var(--muted); }
+  .review-identity { min-width:0; }
+  .review-login { overflow:hidden; text-overflow:ellipsis; }
+</style>
+</head>
+<body>
+<div class="desktop"><main class="window" aria-label="Timewick 2FA authenticator for Mac">
+  <header class="toolbar">
+    <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+    <span class="toolbar-title" id="pane-title"></span>
+    <div class="tool-group">
+      <button type="button" class="tool" id="settings-trigger" aria-label="Settings" title="Settings (⌘,)">
+        <span class="sliders" aria-hidden="true"><i></i><i></i></span>
+      </button>
+      <button type="button" class="tool" id="add" aria-label="Add accounts" title="Add accounts"><span class="plus" aria-hidden="true"></span></button>
+    </div>
+  </header>
+  <ul id="accounts" class="list" aria-label="Accounts"></ul>
+  <section id="import-pane" class="pane" aria-labelledby="pane-title" hidden>
+    <button type="button" class="scan-choice" id="scan">
+      <span class="qr-sign" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span><strong>Scan from a phone</strong><small>Google Authenticator transfer QR</small></span>
+      <span class="chevron" aria-hidden="true">›</span>
+    </button>
+    <div class="drop" id="drop">
+      <p>Drop a QR image here</p>
+      <div class="drop-actions">
+        <button class="text-action" id="file" type="button">Choose Image…</button>
+        <span aria-hidden="true">·</span>
+        <button class="text-action" id="paste" type="button">Paste</button>
+      </div>
+    </div>
+  </section>
+  <section id="scanner-pane" class="pane" aria-labelledby="pane-title" hidden>
+    <div class="scan-view">
+      <div class="scope" aria-hidden="true"><i></i><i></i><i></i><i></i><span class="phone"><span class="qr-sign"><i></i><i></i><i></i><i></i></span></span></div>
+      <button class="text-action" id="next-scan" type="button">Scan sample QR</button>
+    </div>
+    <p class="help">Show each export QR from Google Authenticator to your Mac camera.</p>
+  </section>
+  <form id="confirm-pane" class="pane" aria-labelledby="pane-title" hidden>
+    <p class="review-intro">Choose the accounts to add to this Mac.</p>
+    <div id="review-list" class="review-list"></div>
+  </form>
+  <section id="settings-pane" class="pane prefs" aria-labelledby="pane-title" hidden>
+    <fieldset class="visibility-group">
+      <legend>Code visibility</legend>
+      <label class="visibility-choice">Always visible
+        <input type="radio" name="visibility" id="visibility-always" value="always" checked>
+      </label>
+      <label class="visibility-choice">Reveal on hover or focus
+        <input type="radio" name="visibility" id="visibility-hover" value="hover">
+      </label>
+    </fieldset>
+  </section>
+  <footer class="pane-footer">
+    <button class="nav-back" id="nav-back" type="button" hidden>Back</button>
+    <span class="pane-action" id="scan-status" role="status"></span>
+    <button class="capsule pane-action" id="import-selected" type="submit" form="confirm-pane">Import</button>
+  </footer>
+  <div id="import-result" role="status" class="result"></div>
+  <div class="sr-only" id="announce" role="status"></div>
+</main></div>
+<template id="row-template">
+  <li class="row">
+    <div class="identity"><span class="name"></span><span class="meta"><span class="login"></span><span class="note" aria-hidden="true"></span></span></div>
+    <button type="button" class="otp" title="Copy code">
+      <span class="number"><span></span><span></span></span>
+      <span class="meter" aria-hidden="true">
+        <span class="triplet"><i class="tick" style="--index:0"></i><i class="tick" style="--index:1"></i><i class="tick" style="--index:2"></i></span>
+        <span class="triplet"><i class="tick" style="--index:3"></i><i class="tick" style="--index:4"></i><i class="tick" style="--index:5"></i></span>
+      </span>
+      <span class="sr-only time-left"></span>
+    </button>
+  </li>
+</template>
+<script>
+  // This visual prototype only uses display fixtures. QR import previews a sample.
+  const records = [
+    { name: 'GitHub', login: 'robert@example.com', period: 30, countdown: 23, samples: ['685027', '203591', '514083'] },
+    { name: 'Google', login: 'studio@example.com', period: 30, countdown: 23, samples: ['204579', '059683', '721304'] },
+    { name: 'Figma', login: 'robert@example.com', period: 60, countdown: 53, samples: ['147308', '356911', '821439'] }
+  ];
+  const started = Date.now();
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const rows = [];
+  const accounts = document.getElementById('accounts');
+  const title = document.getElementById('pane-title');
+  const add = document.getElementById('add');
+  const importer = document.getElementById('import-pane');
+  const confirmation = document.getElementById('confirm-pane');
+  const announce = document.getElementById('announce');
+
+  function tick() {
+    const elapsed = Math.max(0, (Date.now() - started) / 1000);
+    for (const row of rows) {
+      const {record, groups, meter, timeLeft, button} = row;
+      const offset = elapsed + record.period - record.countdown;
+      const digits = record.samples[Math.floor(offset / record.period) % record.samples.length];
+      if (button.dataset.code !== digits) {
+        groups[0].textContent = digits.slice(0, 3);
+        groups[1].textContent = digits.slice(3);
+        button.dataset.code = digits;
+        button.setAttribute('aria-label', 'Copy code for ' + record.name + ', ' + record.login + ', ' + digits);
+      }
+      const remaining = record.period - offset % record.period;
+      const seconds = Math.ceil(remaining);
+      const fill = reducedMotion.matches ? seconds : remaining;
+      meter.style.setProperty('--units', String(6 * fill / record.period));
+      if (row.seconds !== seconds) {
+        row.seconds = seconds;
+        meter.classList.toggle('near-end', seconds <= 5);
+        timeLeft.textContent = 'Refreshes in ' + seconds + ' seconds';
+      }
+    }
+  }
+
+  function createRow(record) {
+    const element = document.getElementById('row-template').content.firstElementChild.cloneNode(true);
+    element.querySelector('.name').textContent = record.name;
+    element.querySelector('.login').textContent = record.login;
+    const button = element.querySelector('.otp');
+    const timeLeft = element.querySelector('.time-left');
+    timeLeft.id = 'time-left-' + rows.length;
+    button.setAttribute('aria-describedby', timeLeft.id);
+    const row = {record, element, button, timeLeft, groups: element.querySelectorAll('.number > span'),
+      meter: element.querySelector('.meter'), note: element.querySelector('.note')};
+    button.onclick = () => copyDisplayed(row);
+    accounts.append(element);
+    rows.push(row);
+    tick();
+    return row;
+  }
+
+  function copyWithSelection(value) {
+    const field = document.createElement('textarea');
+    field.value = value;
+    field.className = 'sr-only';
+    field.readOnly = true;
+    document.body.append(field);
+    const previous = document.activeElement;
+    try {
+      field.focus({preventScroll: true});
+      field.select();
+      return document.execCommand('copy');
+    } catch {
+      return false;
+    } finally {
+      field.remove();
+      if (previous instanceof HTMLElement) previous.focus({preventScroll: true});
+    }
+  }
+
+  async function copyDisplayed(row) {
+    const digits = row.button.dataset.code;
+    let copied = copyWithSelection(digits);
+    if (!copied && navigator.clipboard) {
+      try { await navigator.clipboard.writeText(digits); copied = true; } catch {}
+    }
+    clearTimeout(row.feedbackTimer);
+    if (!copied) {
+      const range = document.createRange();
+      range.selectNodeContents(row.element.querySelector('.number'));
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    const text = copied ? 'Copied' : 'Press ⌘C';
+    row.element.classList.add('has-feedback');
+    row.note.textContent = text;
+    announce.textContent = row.record.name + '. ' + text;
+    row.feedbackTimer = setTimeout(() => {
+      row.element.classList.remove('has-feedback');
+      row.note.textContent = '';
+    }, copied ? 1400 : 3500);
+  }
+
+  (() => {
+    // Navigation, adding accounts and settings for the Timewick 2FA preview. Demo only: fixed fictional
+    // records, no camera, no clipboard reading, no network, no storage, no real codes.
+    const $ = id => document.getElementById(id);
+    const settingsTrigger = $('settings-trigger');
+    const navBack = $('nav-back');
+    const settings = $('settings-pane');
+    const visibilityAlways = $('visibility-always');
+    const visibilityHover = $('visibility-hover');
+    const scanner = $('scanner-pane');
+    const scanStatus = $('scan-status');
+    const nextScan = $('next-scan');
+    const reviewList = $('review-list');
+    const importSelected = $('import-selected');
+    const importResult = $('import-result');
+    const dropZone = $('drop');
+    let dragDepth = 0;
+
+    // Fictional fixtures. One plain service QR, and a Google Authenticator export split over two QR codes.
+    // The GitHub entry repeats an account already in the list, so the review shows it as Already added.
+    const singleSample = [
+      { name: 'Linear', login: 'robert@example.com', period: 30, countdown: 23, samples: ['352604', '730518', '048197'] }
+    ];
+    const exportBatches = [
+      [
+        { name: 'Dropbox', login: 'robert@example.com', period: 30, countdown: 23, samples: ['418260', '907314', '263958'] },
+        { name: 'GitHub', login: 'robert@example.com', period: 30, countdown: 23, samples: ['685027', '203591', '514083'] }
+      ],
+      [
+        { name: 'Notion', login: 'studio@example.com', period: 30, countdown: 23, samples: ['590142', '136875', '742609'] }
+      ]
+    ];
+
+    // Demo stand-in for identity. The native app compares the credential itself (secret, issuer, account,
+    // algorithm, digits, period), never the display name alone.
+    const identity = record => record.name.trim().toLowerCase() + '\n' + record.login.trim().toLowerCase();
+    const alreadyAdded = record => rows.some(row => identity(row.record) === identity(record));
+
+    // A real back stack. Each entry remembers the control that opened it, so going back returns focus there.
+    // list -> Add -> Scan -> Review; list -> Add -> Review (image); list -> Review (paste on the list);
+    // Settings sits on top of whatever screen ⌘, was pressed on.
+    const stack = [{ mode: 'list', opener: null }];
+    const current = () => stack[stack.length - 1].mode;
+    let scanned = 0;
+    let pending = [];
+    let resultTimer;
+
+    const titles = { list: '', settings: 'Settings', import: 'Add Accounts', scanner: 'Scan Export', confirm: 'Review' };
+    const panes = { list: accounts, settings, import: importer, scanner, confirm: confirmation };
+
+    const usable = element => element instanceof HTMLElement && element.isConnected &&
+      !element.closest('[hidden]') && !element.disabled && element.checkVisibility();
+
+    function defaultFocus(mode) {
+      return {
+        list: add,
+        settings: visibilityHover.checked ? visibilityHover : visibilityAlways,
+        import: $('scan'),
+        scanner: nextScan,
+        confirm: reviewList.querySelector('input:not(:disabled)') || (importSelected.disabled ? navBack : importSelected)
+      }[mode];
+    }
+
+    function render(focusTarget, moveFocus = true) {
+      const mode = current();
+      const listing = mode === 'list';
+      for (const [name, pane] of Object.entries(panes)) pane.hidden = name !== mode;
+      dropZone.classList.remove('is-dragging');
+      dragDepth = 0;
+      add.hidden = !listing;
+      settingsTrigger.hidden = !listing;
+      navBack.hidden = listing;
+      title.textContent = titles[mode];
+      if (!moveFocus) return;
+      const target = usable(focusTarget) ? focusTarget : defaultFocus(mode);
+      if (usable(target)) target.focus({preventScroll: true});
+    }
+
+    function open(mode, opener) {
+      stack.push({ mode, opener: opener || document.activeElement });
+      render();
+    }
+
+    function clearReview() {
+      pending = [];
+      reviewList.replaceChildren();
+      updateImportButton();
+    }
+
+    function goBack() {
+      if (stack.length < 2) return;
+      const leaving = stack.pop();
+      if (leaving.mode === 'confirm') {
+        clearReview();
+        // Back from the export review lands on the last step of the demo scan, one QR still to read.
+        if (current() === 'scanner') { scanned = exportBatches.length - 1; updateScanStatus(); }
+      }
+      if (leaving.mode === 'scanner') scanned = 0;
+      render(leaving.opener);
+    }
+
+    function backToList(focusTarget) {
+      stack.length = 1;
+      scanned = 0;
+      clearReview();
+      render(focusTarget);
+    }
+
+    // Review: one labelled checkbox per account; accounts already in the list are shown but cannot be picked.
+    function review(items, opener) {
+      pending = items.map(record => ({ record, existing: alreadyAdded(record) }));
+      reviewList.replaceChildren(...pending.map((item, index) => {
+        const label = document.createElement('label');
+        label.className = 'review-row';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.value = String(index);
+        box.checked = !item.existing;
+        box.disabled = item.existing;
+        const identityElement = document.createElement('span');
+        identityElement.className = 'review-identity';
+        const name = document.createElement('span');
+        name.className = 'review-name';
+        name.textContent = item.record.name;
+        const login = document.createElement('span');
+        login.className = 'review-login';
+        login.textContent = item.record.login;
+        identityElement.append(name, login);
+        label.append(box, identityElement);
+        if (item.existing) {
+          label.dataset.existing = 'true';
+          const note = document.createElement('span');
+          note.className = 'review-status';
+          note.id = 'review-status-' + index;
+          note.textContent = 'Already added';
+          box.setAttribute('aria-describedby', note.id);
+          label.append(note);
+        }
+        return label;
+      }));
+      updateImportButton();
+      open('confirm', opener);
+    }
+
+    function selectedItems() {
+      return [...reviewList.querySelectorAll('input:checked:not(:disabled)')].map(box => pending[Number(box.value)]);
+    }
+
+    function updateImportButton() {
+      const count = selectedItems().length;
+      importSelected.disabled = count === 0;
+      importSelected.textContent = count === 0 ? 'Import' : 'Import ' + count + (count === 1 ? ' Account' : ' Accounts');
+    }
+
+    function showResult(text) {
+      clearTimeout(resultTimer);
+      importResult.textContent = text;
+      announce.textContent = text;
+      resultTimer = setTimeout(() => { importResult.textContent = ''; }, 5000);
+    }
+
+    // Scanner: each press stands for reading the next QR code of the export.
+    function updateScanStatus() {
+      scanStatus.dataset.done = String(scanned);
+      scanStatus.dataset.total = String(exportBatches.length);
+      scanStatus.textContent = scanned + ' of ' + exportBatches.length + ' read';
+    }
+
+    function startScan() {
+      scanned = 0;
+      updateScanStatus();
+      open('scanner', $('scan'));
+    }
+
+    function scanNext() {
+      if (scanned >= exportBatches.length) return;
+      scanned += 1;
+      if (scanned < exportBatches.length) {
+        updateScanStatus();
+        announce.textContent = scanStatus.textContent;
+        return;
+      }
+      scanStatus.dataset.done = String(scanned);
+      scanStatus.textContent = scanned + ' of ' + exportBatches.length + ' read';
+      review(exportBatches.flat(), nextScan);
+    }
+
+    // Paste, file and drop all stand for one ordinary service QR. The image itself is never read.
+    add.onclick = () => open('import', add);
+    settingsTrigger.onclick = () => open('settings', settingsTrigger);
+    navBack.onclick = goBack;
+    $('scan').onclick = startScan;
+    $('paste').onclick = () => review(singleSample, $('paste'));
+    $('file').onclick = () => review(singleSample, $('file'));
+    nextScan.onclick = scanNext;
+    reviewList.addEventListener('change', updateImportButton);
+    // Dragging a file over Add outlines the drop zone; leaving the window, Esc or a drop anywhere clears it.
+    // The dropped file itself is never read. File drops outside Add are swallowed so the page does not navigate.
+    const setDragging = on => {
+      if (!on) dragDepth = 0;
+      dropZone.classList.toggle('is-dragging', on);
+    };
+    // Only a dragged file counts; selected text or links dragged over the window open nothing.
+    const carriesFile = event => {
+      const data = event.dataTransfer;
+      if (!data) return false;
+      if ([...data.types].includes('Files')) return true;
+      return event.type === 'drop' &&
+        ((data.files && data.files.length > 0) || [...(data.items || [])].some(item => item.kind === 'file'));
+    };
+    importer.addEventListener('dragenter', event => {
+      if (!carriesFile(event)) return;
+      event.preventDefault();
+      dragDepth += 1;
+      setDragging(true);
+    });
+    importer.addEventListener('dragover', event => {
+      if (!carriesFile(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+    });
+    importer.addEventListener('dragleave', event => {
+      if (!carriesFile(event)) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) setDragging(false);
+    });
+    importer.addEventListener('drop', event => {
+      setDragging(false);
+      if (!carriesFile(event)) return;
+      event.preventDefault();
+      if (current() === 'import') review(singleSample, $('file'));
+    });
+    document.addEventListener('dragover', event => { if (carriesFile(event)) event.preventDefault(); });
+    document.addEventListener('drop', event => {
+      setDragging(false);
+      if (carriesFile(event)) event.preventDefault();
+    });
+    document.addEventListener('dragend', () => setDragging(false));
+    window.addEventListener('blur', () => setDragging(false));
+
+    // Leave ordinary pastes into text fields alone; only a paste elsewhere stands for a QR image.
+    const isEditable = target => target instanceof Element &&
+      (target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])') !== null ||
+       (target instanceof HTMLElement && target.isContentEditable));
+    document.addEventListener('paste', event => {
+      if (event.defaultPrevented || isEditable(event.target)) return;
+      const mode = current();
+      if (mode !== 'list' && mode !== 'import') return;
+      event.preventDefault();
+      const active = document.activeElement;
+      const opener = mode === 'import' && !active?.closest('button') ? $('paste') : active;
+      review(singleSample, opener);
+    });
+
+    confirmation.onsubmit = event => {
+      event.preventDefault();
+      const chosen = selectedItems();
+      if (chosen.length === 0) return;
+      const skipped = pending.filter(item => item.existing).length;
+      const added = chosen.map(item => createRow({ ...item.record, samples: [...item.record.samples] }));
+      backToList(added[0].button);
+      showResult('Added ' + added.length + (added.length === 1 ? ' account' : ' accounts') +
+        (skipped ? '. ' + skipped + ' already added, skipped.' : '.'));
+    };
+
+    // Settings: code visibility only; the appearance follows the system.
+    const applyVisibility = () => { accounts.dataset.masked = String(visibilityHover.checked); };
+    if (!visibilityHover.checked) visibilityAlways.checked = true;
+    for (const radio of [visibilityAlways, visibilityHover]) radio.addEventListener('change', applyVisibility);
+    applyVisibility();
+
+    document.addEventListener('keydown', event => {
+      if (event.defaultPrevented) return;
+      if ((event.metaKey || event.ctrlKey) && event.key === ',') {
+        event.preventDefault();
+        if (current() === 'settings') render(document.activeElement);
+        else open('settings', document.activeElement);
+      } else if (event.key === 'Escape' && current() !== 'list') {
+        event.preventDefault();
+        goBack();
+      }
+    });
+
+    updateImportButton();
+    render(null, false);
+  })();
+
+  // Let the viewer move the material across the wallpaper, as with a Mac window.
+  const panel = document.querySelector('.window');
+  const desktop = document.querySelector('.desktop');
+  const toolbar = document.querySelector('.toolbar');
+  let drag = null;
+  let posX = 0;
+  let posY = 0;
+  function place(x, y) {
+    const marginX = Math.max(0, (desktop.clientWidth - panel.offsetWidth) / 2 - 3);
+    const marginY = Math.max(0, (desktop.clientHeight - panel.offsetHeight) / 2 - 3);
+    posX = Math.min(marginX, Math.max(-marginX, x));
+    posY = Math.min(marginY, Math.max(-marginY, y));
+    panel.style.left = posX + 'px';
+    panel.style.top = posY + 'px';
+  }
+  toolbar.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || event.target.closest('button')) return;
+    drag = {id: event.pointerId, x: event.clientX - posX, y: event.clientY - posY};
+    toolbar.setPointerCapture(event.pointerId);
+  });
+  toolbar.addEventListener('pointermove', event => {
+    if (drag && event.pointerId === drag.id) place(event.clientX - drag.x, event.clientY - drag.y);
+  });
+  toolbar.addEventListener('lostpointercapture', () => { drag = null; });
+  window.addEventListener('resize', () => place(posX,posY));
+  records.forEach(createRow);
+  let timer;
+  function updateClock() {
+    clearInterval(timer);
+    if (document.hidden) return;
+    tick();
+    timer = setInterval(tick, reducedMotion.matches ? 1000 : 200);
+  }
+  document.addEventListener('visibilitychange', updateClock);
+  reducedMotion.addEventListener('change', updateClock);
+  updateClock();
+</script>
+</body>
+</html>

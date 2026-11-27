@@ -1,0 +1,122 @@
+import AppKit
+import Combine
+import SwiftUI
+
+@main
+enum TimewickApp {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.regular)
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
+    let model: AppModel
+    override init() { model = AppModel(); super.init() }
+    init(model: AppModel) { self.model = model; super.init() }
+    var window: NSWindow!
+    private var themeObservation: AnyCancellable?
+    private var launchImages: [URL] = []
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        themeObservation = model.$theme.removeDuplicates().sink { theme in
+            NSApp.appearance = theme?.appearance
+        }
+        buildMenus()
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 382, height: 208),
+                          styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+                          backing: .buffered, defer: false)
+        window.title = "Timewick 2FA"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.isMovableByWindowBackground = false
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.tabbingMode = .disallowed
+        let host = NSHostingView(rootView: MainView(model: model) { [weak self] height in
+            DispatchQueue.main.async { self?.resize(height) }
+        })
+        host.safeAreaRegions = []
+        host.sizingOptions = []
+        window.contentView = WindowSurface(content: host, model: model)
+        window.center()
+        model.load()
+        present()
+        if !launchImages.isEmpty {
+            model.openImages(launchImages)
+            launchImages = []
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let images = urls.filter(\.isFileURL)
+        guard !images.isEmpty else { return }
+        guard window != nil else { launchImages.append(contentsOf: images); return }
+        present()
+        model.openImages(images)
+    }
+
+    private func resize(_ height: CGFloat) {
+        guard let window, height > 0 else { return }
+        var rect = window.frame
+        let newHeight = ceil(height)
+        guard abs(rect.height - newHeight) >= 1 else { return }
+        rect.origin.y += rect.height - newHeight
+        rect.size.height = newHeight
+        if let screen = window.screen, rect.minY < screen.visibleFrame.minY { rect.origin.y = screen.visibleFrame.minY }
+        window.setFrame(rect, display: true)
+    }
+
+    @objc private func present() {
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { model.load(); present() }
+        return true
+    }
+    func windowWillClose(_ notification: Notification) { model.reset() }
+    func applicationWillTerminate(_ notification: Notification) { model.camera.stop(); model.clearClipboard() }
+    @objc private func addAccounts() { present(); model.open(.add, from: .add) }
+    @objc private func settings() { present(); model.open(.settings, from: .settings) }
+    @objc private func pasteQR() { model.paste() }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(addAccounts): return model.vaultAvailable && model.screen == .list
+        case #selector(pasteQR): return model.vaultAvailable && (model.screen == .list || model.screen == .add) && !model.busy
+        default: return true
+        }
+    }
+
+    private func buildMenus() {
+        let bar = NSMenu()
+        func menu(_ title: String) -> NSMenu {
+            let item = bar.addItem(withTitle: title, action: nil, keyEquivalent: "")
+            let menu = NSMenu(title: title); item.submenu = menu; return menu
+        }
+        let application = menu("Timewick 2FA")
+        application.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
+        application.addItem(.separator())
+        application.addItem(withTitle: "Quit Timewick 2FA", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let file = menu("File")
+        file.addItem(withTitle: "Add Accounts…", action: #selector(addAccounts), keyEquivalent: "n").target = self
+        file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let edit = menu("Edit")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        // The field editor handles Paste while editing a name. Everywhere else it imports a QR image.
+        NSApp.mainMenu = bar
+    }
+
+    @objc func paste(_ sender: Any?) { if validateMenuItem(NSMenuItem(title: "", action: #selector(pasteQR), keyEquivalent: "")) { model.paste() } }
+}
