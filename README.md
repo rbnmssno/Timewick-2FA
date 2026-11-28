@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="images/timewick.png" width="112" height="112" alt="Timewick’s mint flame with a keyhole">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/timewick-dark.png">
+    <img src="images/timewick.png" width="112" height="112" alt="Timewick’s dial icon">
+  </picture>
 </p>
 
 <h1 align="center">Timewick 2FA</h1>
