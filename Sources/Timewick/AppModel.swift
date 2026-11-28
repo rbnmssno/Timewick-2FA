@@ -34,6 +34,7 @@ final class AppModel: ObservableObject {
     }
 
     let camera = Camera()
+    let clock = Clock()
     private let vault: Vault
     private let clipboard: NSPasteboard
     private let defaults: UserDefaults
@@ -278,5 +279,31 @@ final class AppModel: ObservableObject {
     func clearClipboard() {
         if let change = pasteboardChange, clipboard.changeCount == change { clipboard.clearContents() }
         pasteboardChange = nil
+    }
+}
+
+/// The time the codes are drawn for. It ticks at the start of every second while the window can be seen
+/// and stops while the window is covered, minimized, closed or on another desktop, so a hidden window
+/// costs nothing. One timer serves every row, with some tolerance so macOS can group its wake-ups.
+@MainActor
+final class Clock: ObservableObject {
+    @Published private(set) var now = Date()
+    private var timer: Timer?
+
+    var running = false {
+        didSet {
+            guard running != oldValue else { return }
+            timer?.invalidate()
+            timer = nil
+            guard running else { return }
+            now = Date()
+            let next = Date(timeIntervalSince1970: floor(now.timeIntervalSince1970) + 1)
+            let timer = Timer(fire: next, interval: 1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.now = Date() }
+            }
+            timer.tolerance = 0.1
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
+        }
     }
 }

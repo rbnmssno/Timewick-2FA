@@ -76,13 +76,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func present() {
         window?.makeKeyAndOrderFront(nil)
+        model.clock.running = true
         NSApp.activate(ignoringOtherApps: true)
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { model.load(); present() }
         return true
     }
-    func windowWillClose(_ notification: Notification) { model.reset() }
+    func windowWillClose(_ notification: Notification) { model.clock.running = false; model.reset() }
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        model.clock.running = window.occlusionState.contains(.visible)
+    }
     func applicationWillTerminate(_ notification: Notification) { model.camera.stop(); model.clearClipboard() }
     @objc private func addAccounts() { present(); model.open(.add, from: .add) }
     @objc private func settings() { present(); model.open(.settings, from: .settings) }

@@ -103,7 +103,7 @@ struct MainView: View {
                     ForEach(Array(model.records.enumerated()), id: \.element.id) { index, record in
                         if index > 0 { Divider().frame(height: 1) }
                         CodeRow(record: record, masked: model.hideCodes, copied: model.copied == record.id,
-                                focused: $focus, reduceMotion: reduceMotion,
+                                focused: $focus, clock: model.clock,
                                 copy: { code, date in model.copy(code, for: record, date: date) },
                                 advance: { model.advance(record) }, remove: { model.removal = record },
                                 moveUp: index > 0 ? { model.move(record.id, by: -1) } : nil,
@@ -304,16 +304,21 @@ private struct CodeRow: View {
     let masked: Bool
     let copied: Bool
     var focused: FocusState<FocusTarget?>.Binding
-    let reduceMotion: Bool
+    let clock: Clock
     let copy: (String, Date) -> Void
     let advance, remove: () -> Void
     var moveUp: (() -> Void)? = nil
     var moveDown: (() -> Void)? = nil
     @State private var hovered = false
 
+    // A time-based code changes only when its period rolls over; the countdown moves on its own.
     var body: some View {
-        TimelineView(.periodic(from: Date(timeIntervalSince1970: 0), by: reduceMotion ? 1 : 0.5)) { tick in
-            let date = tick.date
+        TimelineView(.periodic(from: Date(timeIntervalSince1970: 0), by: Double(record.kind == .totp ? record.period : 86_400))) { tick in
+            content(at: tick.date)
+        }
+    }
+
+    @ViewBuilder private func content(at date: Date) -> some View {
             let code = record.code(at: date)
             let show = !masked || hovered || focused.wrappedValue == .code(record.id)
             HStack(spacing: 12) {
@@ -332,24 +337,14 @@ private struct CodeRow: View {
                     Color.clear.preference(key: AccountHandles.self,
                                            value: [record.id: geometry.frame(in: .named(AccountLayout.viewport))])
                 })
-                Button { copy(code, date) } label: {
+                Button { copy(code, Date()) } label: {
                     VStack(alignment: .trailing, spacing: 4) {
                         let split = code.count / 2
                         let display = show ? code : String(repeating: "•", count: code.count)
                         Text(String(display.prefix(split)) + " " + String(display.dropFirst(split)))
                             .font(.system(size: 26)).monospacedDigit().underline(focused.wrappedValue == .code(record.id))
                         if record.kind == .totp {
-                            let remaining = record.fractionRemaining(at: date)
-                            HStack(spacing: 3) {
-                                ForEach(0..<6) { i in
-                                    Capsule().fill(.primary.opacity(0.18)).overlay(alignment: .leading) {
-                                        GeometryReader { geometry in
-                                            Capsule().fill(remaining * Double(record.period) <= 5 ? Color.orange : Color.primary.opacity(0.85))
-                                                .frame(width: geometry.size.width * min(1, max(0, remaining * 6 - Double(i))))
-                                        }
-                                    }
-                                }
-                            }.frame(height: 2)
+                            Countdown(record: record, clock: clock).frame(height: 2).accessibilityHidden(true)
                         }
                     }.fixedSize(horizontal: true, vertical: false).padding(.vertical, 5).contentShape(Rectangle())
                 }.buttonStyle(.plain).onHover { hovered = $0 }.focused(focused, equals: .code(record.id))
@@ -357,7 +352,7 @@ private struct CodeRow: View {
                     .accessibilityValue(show ? code : "Hidden").help("Copy code")
             }.frame(height: AccountLayout.pitch - 1)
             .contextMenu {
-                Button("Copy Code") { copy(code, date) }
+                Button("Copy Code") { copy(code, Date()) }
                 if record.kind == .hotp { Button("Next Code", action: advance) }
                 Divider()
                 Button("Move Up") { moveUp?() }.disabled(moveUp == nil)
@@ -367,7 +362,6 @@ private struct CodeRow: View {
             }
             .accessibilityAction(named: "Move Up") { moveUp?() }
             .accessibilityAction(named: "Move Down") { moveDown?() }
-        }
     }
 }
 
