@@ -24,7 +24,7 @@ func captureNativeScreens(into output: URL, vault: Vault, reviewImage: Data) asy
     let suite = "Timewick.artwork." + UUID().uuidString
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
-    let model = AppModel(vault: vault, defaults: defaults)
+    let model = AppModel(vault: vault, defaults: defaults, camera: StillCamera()) // Scan never starts the real camera
     model.theme = .dark
     let controller = AppDelegate(model: model)
     let stage = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 344), styleMask: .borderless, backing: .buffered, defer: false)
@@ -78,4 +78,36 @@ func captureNativeScreens(into output: URL, vault: Vault, reviewImage: Data) asy
     XCTAssertEqual(controller.window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .aqua)
     model.back()
     try await export("overview-light")
+    // Quick Code with a usual 52-character key (Base32 of bytes 0...31), the caret at its end as after a paste.
+    model.open(.quick)
+    model.quickKey = "AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQTCQKRMFYYDENBWHA5DYPQ"
+    try await Task.sleep(for: .milliseconds(300))
+    func keyField(in view: NSView) -> SetupKeyTextField? {
+        (view as? SetupKeyTextField) ?? view.subviews.lazy.compactMap(keyField).first
+    }
+    if let field = controller.window.contentView.flatMap(keyField) {
+        controller.window.makeFirstResponder(field)
+        field.currentEditor()?.moveToEndOfDocument(nil)
+    }
+    try await export("quick-code-light")
+    model.theme = .dark
+    try await Task.sleep(for: .seconds(1))
+    try await export("quick-code")
+    model.back()
+    // Scan with the still camera, and a long import that scrolls inside the same window.
+    model.open(.add)
+    model.open(.scan)
+    try await export("scan")
+    model.back()
+    model.readImage(try WindowGeometryTests.qrSheet(count: 12))
+    for _ in 0..<400 where model.screen != .review { try await Task.sleep(for: .milliseconds(50)) }
+    XCTAssertEqual(model.screen, .review)
+    try await export("review-long")
+    func scrollViews(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews) }
+    if let list = scrollViews(controller.window.contentView!).first, let document = list.documentView {
+        list.contentView.scroll(to: NSPoint(x: 0, y: document.isFlipped ? document.frame.height - list.contentView.bounds.height : 0))
+        list.reflectScrolledClipView(list.contentView)
+    }
+    try await export("review-long-end")
+    model.reset()
 }

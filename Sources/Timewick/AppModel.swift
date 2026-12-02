@@ -3,13 +3,13 @@ import SwiftUI
 import TimewickCore
 import UniformTypeIdentifiers
 
-enum Screen { case list, add, scan, review, settings }
+enum Screen { case list, add, scan, review, settings, quick }
 enum AppTheme: String {
     case light, dark
 
     var appearance: NSAppearance? { NSAppearance(named: self == .dark ? .darkAqua : .aqua) }
 }
-enum FocusTarget: Hashable { case add, settings, scan, file, paste, back, review(UUID), code(UUID), visibility }
+enum FocusTarget: Hashable { case add, settings, scan, file, paste, back, review(UUID), code(UUID), visibility, quick, quickKey, quickCode }
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -32,14 +32,25 @@ final class AppModel: ObservableObject {
     @Published var hideCodes: Bool {
         didSet { defaults.set(hideCodes, forKey: "hideCodes") }
     }
+    /// Quick Code: a setup key typed or pasted by hand. It never reaches the vault and is cleared as soon
+    /// as the screen closes. An invalid key leaves no result behind.
+    @Published var quickKey = "" {
+        didSet {
+            let next = Credential.quickCode(setupKey: quickKey)
+            if next?.secret != quickCredential?.secret { quickCredential = next }
+        }
+    }
+    @Published private(set) var quickCredential: Credential?
+    var quickKeyInvalid: Bool { quickCredential == nil && !quickKey.allSatisfy(\.isWhitespace) }
 
-    let camera = Camera()
+    let camera: Camera
     let clock = Clock()
     private let vault: Vault
     private let clipboard: NSPasteboard
     private let defaults: UserDefaults
-    init(vault: Vault = Vault(), clipboard: NSPasteboard = .general, defaults: UserDefaults = .standard) {
+    init(vault: Vault = Vault(), clipboard: NSPasteboard = .general, defaults: UserDefaults = .standard, camera: Camera = Camera()) {
         self.vault = vault
+        self.camera = camera
         self.clipboard = clipboard
         self.defaults = defaults
         theme = defaults.string(forKey: "theme").flatMap(AppTheme.init(rawValue:))
@@ -79,12 +90,13 @@ final class AppModel: ObservableObject {
     }
 
     private func transition(_ next: Screen, focus target: FocusTarget? = nil) {
+        if screen == .quick && next != .quick { quickKey = "" }
         operation = UUID()
         busy = false
         notice = nil
         dropTargeted = false
         screen = next
-        focus = target
+        focus = target ?? (next == .quick ? .quickKey : nil)
         if next == .scan {
             camera.start { [weak self] value in
                 guard let self, self.screen == .scan else { return }
@@ -252,13 +264,14 @@ final class AppModel: ObservableObject {
         removal = nil
     }
 
-    func copy(_ code: String, for record: Credential, date: Date) {
+    /// Copies a code as concealed, current-Mac-only text and clears it when the code expires.
+    @discardableResult func copy(_ code: String, for record: Credential, date: Date) -> Bool {
         let board = clipboard
         board.prepareForNewContents(with: .currentHostOnly)
         let item = NSPasteboardItem()
         item.setString(code, forType: .string)
         item.setData(Data(), forType: .init("org.nspasteboard.ConcealedType"))
-        guard board.writeObjects([item]) else { notice = "The clipboard is unavailable."; return }
+        guard board.writeObjects([item]) else { notice = "The clipboard is unavailable."; return false }
         pasteboardChange = board.changeCount
         let generation = UUID()
         copyGeneration = generation
@@ -274,6 +287,7 @@ final class AppModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + lifetime) {
             if self.copyGeneration == generation { self.clearClipboard() }
         }
+        return true
     }
 
     func clearClipboard() {

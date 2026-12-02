@@ -7,7 +7,7 @@
 
 <h1 align="center">Timewick 2FA</h1>
 
-<p align="center">Your sign-in codes on your Mac. Import a QR, click the digits, and paste.</p>
+<p align="center">Sign-in codes on your Mac. Import a QR or paste a setup key, then click the digits to copy.</p>
 
 <p align="center">
   <a href="https://github.com/rbnmssno/Timewick-2FA/releases/latest"><img src="https://img.shields.io/github/v/release/rbnmssno/Timewick-2FA?label=release&color=419d87" alt="Latest release"></a>
@@ -44,10 +44,16 @@ Review the list, uncheck anything you want to skip, and click **Import**. Timewi
 
 ## Everyday use
 
+**Quick Code** lets you use a setup key once without saving an account. Press **⌘K** or click the key next to Settings. Paste the Base32 key and press **Return** to copy the six-digit code. Click the field to select the whole key and paste another. Leaving Quick Code clears it.
+
+<p align="center"><img src="images/quick-code.webp" width="560" alt="Quick Code showing a fictional setup key wrapped across two lines and its six-digit code below"></p>
+
 - **Copy a code.** Click its digits. The six marks underneath show the remaining time. At expiry, or after 30 seconds if sooner, Timewick clears its clipboard entry if you haven’t copied something else.
 - **Arrange the list.** Drag a site by its name. The order stays the same when you reopen the app. The context menu also offers **Move Up**, **Move Down** and **Remove Account…**.
 - **Choose what’s visible.** Open **Settings** with **⌘,** to choose **Light** or **Dark** and keep codes visible or reveal them on hover or keyboard focus.
 - **Use a counter-based account.** **Next code** advances its counter. Copying the current code keeps the same counter value.
+
+The window keeps the same size when you switch between the list, Quick Code, Settings and import. Its height follows your saved accounts, with a three-row minimum. Longer lists scroll inside the window.
 
 ## Privacy and compatibility
 
@@ -69,7 +75,7 @@ The script builds for your Mac’s architecture. The app and ZIP are in `dist/`.
 
 ## По-русски
 
-**Timewick 2FA — офлайн-аутентификатор для Mac.** Перенеси аккаунты из Google Authenticator или добавь один сайт по QR-коду. Когда сайт попросит код входа, нажми на цифры в Timewick и вставь их в форму. Ключи хранятся в локальной Связке ключей macOS.
+**Timewick 2FA — офлайн-аутентификатор для Mac.** Перенеси аккаунты из Google Authenticator, добавь сайт по QR-коду или вставь ключ настройки в Quick Code. Чтобы скопировать код входа, нажми на цифры. Ключи сохранённых аккаунтов хранятся в локальной Связке ключей macOS.
 
 <p align="center"><img src="images/overview-light.webp" width="720" alt="Светлая тема Timewick с тремя демонстрационными аккаунтами и шкалой под каждым кодом"></p>
 
@@ -89,10 +95,13 @@ The script builds for your Mac’s architecture. The app and ZIP are in `dist/`.
 
 ### Коды, порядок и внешний вид
 
+- **Получи код без сохранения аккаунта.** Нажми **⌘K** или значок ключа рядом с настройками. Вставь ключ в формате Base32 и нажми **Return**, чтобы скопировать шестизначный код. Щелчок по полю выделяет весь ключ для замены. При выходе из Quick Code поле очищается.
 - **Нажми на цифры**, чтобы скопировать код. Шесть штрихов под ним показывают, сколько времени осталось. Timewick очистит свой код из буфера, когда он истечёт или пройдут 30 секунд. Если ты успел скопировать другой текст, он останется в буфере.
 - **Потяни за название сайта**, чтобы переместить его. Порядок сохраняется после перезапуска. Те же действия доступны в контекстном меню через **Move Up** и **Move Down**. Там же можно удалить аккаунт.
 - **Открой настройки через ⌘,** и выбери светлую или тёмную тему. Коды можно показывать постоянно или только при наведении и выборе с клавиатуры.
 - **Для записей со счётчиком** кнопка **Next code** создаёт следующий код. Простое копирование сохраняет текущее значение счётчика.
+
+Список, Quick Code, настройки и импорт открываются в окне одного размера. Его высота зависит от числа сохранённых аккаунтов. Минимальная высота — три строки, а длинные списки прокручиваются внутри.
 
 ### Как это работает
 

@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     init(model: AppModel) { self.model = model; super.init() }
     var window: NSWindow!
     private var themeObservation: AnyCancellable?
+    private var sizeObservation: AnyCancellable?
     private var launchImages: [URL] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -27,7 +28,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSApp.appearance = theme?.appearance
         }
         buildMenus()
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 382, height: 208),
+        // The saved accounts set the window's height, so the vault is read before the window first shows.
+        model.load()
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: WindowLayout.width, height: WindowLayout.height(accounts: model.records.count)),
                           styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
         window.title = "Timewick 2FA"
@@ -40,14 +43,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.tabbingMode = .disallowed
-        let host = NSHostingView(rootView: MainView(model: model) { [weak self] height in
-            DispatchQueue.main.async { self?.resize(height) }
-        })
+        let host = NSHostingView(rootView: MainView(model: model))
         host.safeAreaRegions = []
         host.sizingOptions = []
         window.contentView = WindowSurface(content: host, model: model)
         window.center()
-        model.load()
+        sizeObservation = model.$records.map(\.count).removeDuplicates().dropFirst().sink { [weak self] count in
+            self?.fit(accounts: count)
+        }
         present()
         if !launchImages.isEmpty {
             model.openImages(launchImages)
@@ -63,13 +66,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.openImages(images)
     }
 
-    private func resize(_ height: CGFloat) {
-        guard let window, height > 0 else { return }
+    /// The window keeps one size on every screen. Only a change in the number of saved accounts resizes it:
+    /// once, with the top edge staying where it is.
+    private func fit(accounts count: Int) {
+        guard let window else { return }
+        let height = WindowLayout.height(accounts: count)
         var rect = window.frame
-        let newHeight = ceil(height)
-        guard abs(rect.height - newHeight) >= 1 else { return }
-        rect.origin.y += rect.height - newHeight
-        rect.size.height = newHeight
+        guard abs(rect.height - height) >= 0.5 else { return }
+        rect.origin.y += rect.height - height
+        rect.size.height = height
         if let screen = window.screen, rect.minY < screen.visibleFrame.minY { rect.origin.y = screen.visibleFrame.minY }
         window.setFrame(rect, display: true)
     }
@@ -83,6 +88,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !flag { model.load(); present() }
         return true
     }
+    /// The setup key field brings its own field editor, so a click can end with the whole key selected.
+    func windowWillReturnFieldEditor(_ sender: NSWindow, to client: Any?) -> Any? { (client as? SetupKeyTextField)?.editor }
     func windowWillClose(_ notification: Notification) { model.clock.running = false; model.reset() }
     func windowDidChangeOcclusionState(_ notification: Notification) {
         model.clock.running = window.occlusionState.contains(.visible)
@@ -90,11 +97,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationWillTerminate(_ notification: Notification) { model.camera.stop(); model.clearClipboard() }
     @objc private func addAccounts() { present(); model.open(.add, from: .add) }
     @objc private func settings() { present(); model.open(.settings, from: .settings) }
+    @objc private func quickCode() { present(); model.open(.quick, from: .quick) }
     @objc private func pasteQR() { model.paste() }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(addAccounts): return model.vaultAvailable && model.screen == .list
+        // Quick Code never touches the vault, so it works even when the Keychain can't be read.
+        case #selector(quickCode): return model.screen == .list
         case #selector(pasteQR): return model.vaultAvailable && (model.screen == .list || model.screen == .add) && !model.busy
         default: return true
         }
@@ -112,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         application.addItem(withTitle: "Quit Timewick 2FA", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = menu("File")
         file.addItem(withTitle: "Add Accounts…", action: #selector(addAccounts), keyEquivalent: "n").target = self
+        file.addItem(withTitle: "Quick Code", action: #selector(quickCode), keyEquivalent: "k").target = self
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = menu("Edit")
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")

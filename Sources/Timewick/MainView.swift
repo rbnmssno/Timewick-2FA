@@ -1,39 +1,25 @@
 import SwiftUI
 import TimewickCore
 
-private struct PanelHeight: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
-}
-
 struct MainView: View {
     @ObservedObject var model: AppModel
-    let resize: (CGFloat) -> Void
     @FocusState private var focus: FocusTarget?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var handles: [UUID: CGRect] = [:]
     @State private var dragSource: UUID?
     @State private var pointer: CGPoint?
     @State private var scrollY: CGFloat = 0
+    @State private var viewport: CGFloat = 0
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @GestureState private var dragging = false
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        // The window has one size on every screen (see WindowLayout); each screen fills the space between
+        // the header and the footer and scrolls inside it when it needs more.
         VStack(spacing: 0) {
             header
-            switch model.screen {
-            case .list:
-                accountList.overlay {
-                    if model.dropTargeted {
-                        RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).padding(4)
-                    }
-                }
-            case .add: addPane
-            case .scan: ScanPane(camera: model.camera)
-            case .review: reviewPane
-            case .settings: settingsPane
-            }
+            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             if let notice = model.notice {
                 Text(notice).font(.callout).foregroundStyle(.primary)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 5)
@@ -41,9 +27,7 @@ struct MainView: View {
             }
             if model.screen != .list { footer }
         }
-        .frame(width: 382).fixedSize(horizontal: false, vertical: true)
-        .background(GeometryReader { geometry in Color.clear.preference(key: PanelHeight.self, value: geometry.size.height) })
-        .onPreferenceChange(PanelHeight.self, perform: resize)
+        .frame(width: WindowLayout.width)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onChange(of: model.focus) { _, target in focus = target }
         .onChange(of: focus) { _, next in model.focus = next }
@@ -62,6 +46,9 @@ struct MainView: View {
             HStack(spacing: 0) {
                 Spacer()
                 if model.screen == .list {
+                    Button { model.open(.quick, from: .quick) } label: {
+                        Image(systemName: "key.horizontal").frame(width: 28, height: 28)
+                    }.focused($focus, equals: .quick).help("Quick Code (⌘K)").accessibilityLabel("Quick Code")
                     Button { model.open(.settings, from: .settings) } label: {
                         Image(systemName: "slider.horizontal.3").frame(width: 28, height: 28)
                     }.focused($focus, equals: .settings).help("Settings (⌘,)").accessibilityLabel("Settings")
@@ -71,7 +58,37 @@ struct MainView: View {
                 }
             }
         }
-        .buttonStyle(.plain).padding(.horizontal, 12).frame(height: 39)
+        .buttonStyle(.plain).padding(.horizontal, 12).frame(height: WindowLayout.header)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.screen {
+        case .list:
+            accountList.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).overlay {
+                if model.dropTargeted {
+                    RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).padding(4)
+                }
+            }
+        case .add: fillingOrScrolling(addPane)
+        case .scan: fillingOrScrolling(ScanPane(camera: model.camera))
+        case .review: reviewPane
+        case .settings: scrolling(settingsPane)
+        case .quick: scrolling(QuickCodePane(model: model, focused: $focus))
+        }
+    }
+
+    /// A pane with a stretchable area (the drop zone, the camera) fills the space while its smallest size
+    /// fits, and otherwise scrolls at that smallest size, so a long notice never hides a button.
+    private func fillingOrScrolling(_ pane: some View) -> some View {
+        ViewThatFits(in: .vertical) {
+            pane
+            ScrollView { pane }.scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    /// Scrolls only when the pane needs more room than the window has; otherwise it sits still.
+    private func scrolling(_ pane: some View) -> some View {
+        ScrollView { pane.frame(maxWidth: .infinity, alignment: .leading) }.scrollBounceBehavior(.basedOnSize)
     }
 
     private var title: String {
@@ -81,21 +98,24 @@ struct MainView: View {
         case .scan: return "Scan Export"
         case .review: return "Review"
         case .settings: return "Settings"
+        case .quick: return "Quick Code"
         }
     }
 
     @ViewBuilder private var accountList: some View {
         if !model.vaultAvailable {
-            Button("Retry Keychain") { model.load() }.padding(18)
+            Button("Retry Keychain") { model.load() }.padding(18).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.records.isEmpty {
             VStack(spacing: 8) {
                 Image(systemName: "qrcode").font(.system(size: 24, weight: .light)).accessibilityHidden(true)
                 Text("Add your first account").font(.headline)
                 Text("Drop a QR image here or click + to scan.").font(.callout).foregroundStyle(.secondary)
-            }.frame(maxWidth: .infinity).padding(.vertical, 32)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             let order = model.records.map(\.id)
-            let height = min(379, CGFloat(order.count) * AccountLayout.pitch - 1)
+            let full = min(WindowLayout.maximumList, CGFloat(order.count) * AccountLayout.pitch - 1)
+            // A notice can take some of the list's room; dragging works with the height actually shown.
+            let height = viewport > 0 ? min(full, viewport) : full
             let insertion = pointer.flatMap { insertionSlot(at: $0, height: height) }
             let direction = scrollDirection(height: height)
             ScrollView {
@@ -120,11 +140,12 @@ struct MainView: View {
                     }
                 }.padding(.horizontal, 19)
             }
-            .frame(height: height)
+            .frame(maxHeight: full)
             .coordinateSpace(name: AccountLayout.viewport)
             .scrollPosition($scrollPosition)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top }
                 action: { _, newOffset in scrollY = newOffset }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, shown in viewport = shown }
             .onPreferenceChange(AccountHandles.self) { handles = $0 }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 4, coordinateSpace: .named(AccountLayout.viewport))
@@ -169,12 +190,12 @@ struct MainView: View {
                     try? await Task.sleep(for: .milliseconds(45))
                 }
             }
-            .padding(.bottom, 9)
+            .padding(.bottom, WindowLayout.listBottom)
         }
     }
 
     private func insertionSlot(at point: CGPoint, height: CGFloat) -> Int? {
-        guard (0...382).contains(point.x), (0...height).contains(point.y) else { return nil }
+        guard (0...WindowLayout.width).contains(point.x), (0...height).contains(point.y) else { return nil }
         return AccountLayout.slot(y: scrollY + point.y, count: model.records.count)
     }
 
@@ -211,11 +232,11 @@ struct MainView: View {
                     Button("Paste") { model.paste() }.focused($focus, equals: .paste)
                 }.font(.system(size: 13, weight: .semibold)).buttonStyle(.plain)
             }
-            .frame(maxWidth: .infinity).frame(height: 88)
+            .frame(maxWidth: .infinity).frame(minHeight: 64, maxHeight: 88)
             .background(.primary.opacity(0.065), in: RoundedRectangle(cornerRadius: 10))
             .overlay { if model.dropTargeted { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])) } }
         }
-        .disabled(model.busy).padding(.horizontal, 18).padding(.top, 6)
+        .disabled(model.busy).padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 2)
     }
 
     private var reviewPane: some View {
@@ -246,7 +267,7 @@ struct MainView: View {
                         }.frame(minHeight: 44)
                     }
                 }
-            }.frame(height: min(312, CGFloat(model.candidates.count) * 45))
+            }.frame(maxHeight: .infinity)
         }.padding(.horizontal, 18).padding(.top, 5)
     }
 
@@ -264,7 +285,7 @@ struct MainView: View {
                 }
                 .labelsHidden().pickerStyle(.segmented).frame(width: 148)
             }
-            Divider().padding(.vertical, 12)
+            Divider().padding(.vertical, 11)
             Text("Code visibility").font(.callout).foregroundStyle(.secondary).padding(.bottom, 4)
             ForEach([false, true], id: \.self) { hide in
                 if hide { Divider() }
@@ -305,11 +326,13 @@ private struct CodeRow: View {
     let copied: Bool
     var focused: FocusState<FocusTarget?>.Binding
     let clock: Clock
-    let copy: (String, Date) -> Void
+    let copy: (String, Date) -> Bool
     let advance, remove: () -> Void
     var moveUp: (() -> Void)? = nil
     var moveDown: (() -> Void)? = nil
     @State private var hovered = false
+    @State private var pulse = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // A time-based code changes only when its period rolls over; the countdown moves on its own.
     var body: some View {
@@ -337,22 +360,14 @@ private struct CodeRow: View {
                     Color.clear.preference(key: AccountHandles.self,
                                            value: [record.id: geometry.frame(in: .named(AccountLayout.viewport))])
                 })
-                Button { copy(code, Date()) } label: {
-                    VStack(alignment: .trailing, spacing: 4) {
-                        let split = code.count / 2
-                        let display = show ? code : String(repeating: "•", count: code.count)
-                        Text(String(display.prefix(split)) + " " + String(display.dropFirst(split)))
-                            .font(.system(size: 26)).monospacedDigit().underline(focused.wrappedValue == .code(record.id))
-                        if record.kind == .totp {
-                            Countdown(record: record, clock: clock).frame(height: 2).accessibilityHidden(true)
-                        }
-                    }.fixedSize(horizontal: true, vertical: false).padding(.vertical, 5).contentShape(Rectangle())
-                }.buttonStyle(.plain).onHover { hovered = $0 }.focused(focused, equals: .code(record.id))
+                CodeButton(record: record, code: code, show: show, underline: focused.wrappedValue == .code(record.id),
+                           clock: clock, pulse: pulse) { copyNow(code) }
+                    .onHover { hovered = $0 }.focused(focused, equals: .code(record.id))
                     .accessibilityLabel("Copy code for " + record.title)
                     .accessibilityValue(show ? code : "Hidden").help("Copy code")
             }.frame(height: AccountLayout.pitch - 1)
             .contextMenu {
-                Button("Copy Code") { copy(code, Date()) }
+                Button("Copy Code") { copyNow(code) }
                 if record.kind == .hotp { Button("Next Code", action: advance) }
                 Divider()
                 Button("Move Up") { moveUp?() }.disabled(moveUp == nil)
@@ -362,6 +377,104 @@ private struct CodeRow: View {
             }
             .accessibilityAction(named: "Move Up") { moveUp?() }
             .accessibilityAction(named: "Move Down") { moveDown?() }
+    }
+
+    private func copyNow(_ code: String) {
+        if copy(code, Date()), !reduceMotion { pulse += 1 }
+    }
+}
+
+/// The digits and their countdown as one copy button. A successful copy dims only the digits for a
+/// quarter of a second, so nothing moves and the width stays put; each copy starts it again. With
+/// Reduce Motion there is no animation: the "Copied" text and the VoiceOver announcement answer.
+private struct CodeButton: View {
+    let record: Credential
+    let code: String
+    let show: Bool
+    let underline: Bool
+    let clock: Clock
+    let pulse: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .trailing, spacing: 4) {
+                let split = code.count / 2
+                let display = show ? code : String(repeating: "•", count: code.count)
+                Text(String(display.prefix(split)) + " " + String(display.dropFirst(split)))
+                    .font(.system(size: 26)).monospacedDigit().underline(underline)
+                    .keyframeAnimator(initialValue: 1.0, trigger: pulse) { digits, opacity in
+                        digits.opacity(opacity)
+                    } keyframes: { _ in
+                        KeyframeTrack {
+                            LinearKeyframe(0.6, duration: 0.08)
+                            LinearKeyframe(1.0, duration: 0.17)
+                        }
+                    }
+                if record.kind == .totp {
+                    Countdown(record: record, clock: clock).frame(height: 2).accessibilityHidden(true)
+                }
+            }.fixedSize(horizontal: true, vertical: false).padding(.vertical, 5).contentShape(Rectangle())
+        }.buttonStyle(CopyCodeStyle())
+    }
+}
+
+/// No pressed look: holding the button down changes nothing, so the countdown never dims. The digits
+/// answer only a successful copy. Focus, hit area and accessibility stay those of a button.
+private struct CopyCodeStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+
+/// A current code for a setup key typed or pasted by hand. Nothing is saved; the key and its code are
+/// cleared when the screen closes. The result keeps one height whether it shows a code, an error or
+/// nothing, so the window doesn't jump while typing.
+private struct QuickCodePane: View {
+    @ObservedObject var model: AppModel
+    var focused: FocusState<FocusTarget?>.Binding
+    @State private var pulse = 0
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Setup key").font(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
+            SetupKeyField(text: $model.quickKey, onSubmit: copyCurrent, onCancel: { model.back() })
+            result.frame(maxWidth: .infinity, alignment: .leading).frame(height: AccountLayout.pitch - 1)
+        }
+        .padding(.horizontal, 18).padding(.top, 6)
+    }
+
+    @ViewBuilder private var result: some View {
+        if let credential = model.quickCredential {
+            TimelineView(.periodic(from: Date(timeIntervalSince1970: 0), by: Double(credential.period))) { tick in
+                let code = credential.code(at: tick.date)
+                let show = !model.hideCodes || hovered || focused.wrappedValue == .quickCode
+                HStack(spacing: 12) {
+                    Text(model.copied == credential.id ? "Copied" : "Current code").font(.callout).foregroundStyle(.secondary)
+                    Spacer(minLength: 2)
+                    CodeButton(record: credential, code: code, show: show, underline: focused.wrappedValue == .quickCode,
+                               clock: model.clock, pulse: pulse) { copy(code, credential, at: Date()) }
+                        .onHover { hovered = $0 }.focused(focused, equals: .quickCode)
+                        .accessibilityLabel("Copy current code")
+                        .accessibilityValue(show ? code : "Hidden").help("Copy code")
+                }
+            }
+        } else if model.quickKeyInvalid {
+            Text("Not a valid setup key.").font(.callout)
+        } else {
+            Text("Paste a setup key to see its current code.").font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    /// Return copies only a valid result. One moment gives both the code and how long it stays copied.
+    private func copyCurrent() {
+        guard let credential = model.quickCredential else { return }
+        let now = Date()
+        copy(credential.code(at: now), credential, at: now)
+    }
+
+    private func copy(_ code: String, _ credential: Credential, at date: Date) {
+        if model.copy(code, for: credential, date: date), !reduceMotion { pulse += 1 }
     }
 }
 
@@ -377,10 +490,10 @@ private struct ScanPane: View {
                 } else if let problem = camera.problem {
                     Text(problem).multilineTextAlignment(.center).padding()
                 }
-            }.frame(height: 150).clipShape(RoundedRectangle(cornerRadius: 10))
+            }.frame(minHeight: 72, maxHeight: 150).clipShape(RoundedRectangle(cornerRadius: 10))
             Text("Show each transfer QR from Google Authenticator to your Mac camera.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }.padding(.horizontal, 18).padding(.top, 6)
+        }.padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 2)
     }
 }
 
@@ -389,6 +502,20 @@ private struct AccountHandles: PreferenceKey {
     static var defaultValue: [UUID: CGRect] { [:] }
     static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+/// One window size for every screen: the header, the saved accounts' rows and the list's bottom margin.
+/// Never shorter than three rows, so the first launch has room to set things up, and never taller than
+/// the list's old limit; more accounts scroll.
+enum WindowLayout {
+    static let width: CGFloat = 382
+    static let header: CGFloat = 39
+    static let listBottom: CGFloat = 9
+    static let maximumList: CGFloat = 379
+
+    static func height(accounts: Int) -> CGFloat {
+        header + min(maximumList, CGFloat(max(3, accounts)) * AccountLayout.pitch - 1) + listBottom
     }
 }
 

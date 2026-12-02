@@ -66,3 +66,14 @@ public struct Credential: Identifiable, Codable, Equatable {
         return 1 - max(0, date.timeIntervalSince1970).truncatingRemainder(dividingBy: Double(period)) / Double(period)
     }
 }
+
+public extension Credential {
+    /// A one-off code for a setup key typed or pasted by hand: the usual six digits, SHA-1, 30 seconds.
+    /// The key goes through the same Base32 check and size limits as a key from a QR code; spaces,
+    /// dashes, line breaks and lower case are accepted. Nothing is saved.
+    static func quickCode(setupKey text: String) -> Credential? {
+        let compact = String(String.UnicodeScalarView(text.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) }))
+        guard let secret = try? Base32.decode(compact) else { return nil }
+        return Credential(issuer: "Quick Code", account: "", secret: secret)
+    }
+}

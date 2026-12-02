@@ -3,7 +3,7 @@ import AVFoundation
 import Vision
 
 // Capture runs on a serial queue. Permission is requested only after the user enters Scan.
-final class Camera: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+class Camera: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     /// Made on the main thread when Scan opens, so a launch without scanning never builds a capture session.
     private(set) lazy var session = AVCaptureSession()
     private let queue = DispatchQueue(label: "app.timewick.camera")
